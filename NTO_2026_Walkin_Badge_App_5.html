@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NTO 2026 — Walk-In Badge Printer</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;900&family=Atkinson+Hyperlegible+Next:ital,wght@1,400;1,700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Arial, sans-serif; background: #f0f0f0; color: #111; }
+
+  .topbar { background: #333; color: white; padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; }
+  .topbar h1 { font-size: 16px; font-weight: 700; }
+  .topbar .counter { font-size: 13px; opacity: 0.75; }
+
+  .layout { display: flex; justify-content: center; min-height: calc(100vh - 56px); padding: 24px; }
+  .panel-form { width: 100%; max-width: 720px; background: white; border: 1px solid #ddd; border-radius: 12px; padding: 32px; }
+
+  .form-section { margin-bottom: 20px; }
+  .form-section label { display: block; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #555; margin-bottom: 8px; }
+  .form-section input, .form-section select { width: 100%; padding: 14px 16px; border: 2px solid #ccc; border-radius: 8px; font-size: 20px; font-family: Arial, sans-serif; background: white; }
+  .form-section input:focus, .form-section select:focus { outline: none; border-color: #333; }
+  .form-row { display: flex; gap: 16px; }
+  .form-row .form-section { flex: 1; }
+
+  .stock-guide { border: 1.5px solid #ddd; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; background: #fafafa; }
+  .stock-guide-title { font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #555; margin-bottom: 10px; }
+  .stock-row { display: flex; gap: 12px; }
+  .stock-card { flex: 1; border-radius: 8px; padding: 12px 16px; border: 2px solid transparent; }
+  .stock-card.red-card  { background: #fff0f2; border-color: #e8a0aa; }
+  .stock-card.blue-card { background: #f0f4ff; border-color: #a0b0d8; }
+  .stock-card .swatch { width: 18px; height: 18px; border-radius: 3px; display: inline-block; margin-right: 7px; vertical-align: middle; }
+  .swatch-red  { background: #C41F3E; }
+  .swatch-blue { background: #1B3A7A; }
+  .stock-card .card-label { font-size: 16px; font-weight: 700; vertical-align: middle; }
+  .stock-card.red-card  .card-label { color: #8a0f25; }
+  .stock-card.blue-card .card-label { color: #0e2559; }
+  .stock-card .card-sub { font-size: 13px; color: #666; margin-top: 4px; }
+
+  .sped-toggle-row { display: flex; gap: 12px; }
+  .sped-btn { flex: 1; padding: 16px 12px; border: 2px solid #ddd; border-radius: 8px; background: white; font-size: 18px; font-weight: 600; cursor: pointer; color: #555; text-align: center; transition: all 0.12s; }
+  .sped-btn:hover { border-color: #aaa; color: #333; }
+  .sped-btn.active { border-color: #333; background: #333; color: white; }
+
+  .btn-row { display: flex; gap: 12px; margin-top: 10px; }
+  .btn-print { flex: 1; padding: 20px; background: #333; color: white; border: none; border-radius: 8px; font-size: 20px; font-weight: 700; cursor: pointer; }
+  .btn-print:hover { background: #111; }
+  .btn-print:active { transform: scale(0.98); }
+  .btn-clear { padding: 20px 28px; background: white; color: #888; border: 2px solid #ddd; border-radius: 8px; font-size: 18px; cursor: pointer; white-space: nowrap; }
+  .btn-clear:hover { background: #f5f5f5; color: #444; }
+
+  .count-bar { display: flex; align-items: center; justify-content: space-between; margin-top: 24px; padding-top: 20px; border-top: 1px solid #eee; }
+  .count-num { font-size: 18px; font-weight: 700; color: #333; }
+  .btn-export { padding: 12px 20px; background: #333; color: white; border: none; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .btn-export:hover { background: #111; }
+
+  /* ── PRINT ── */
+  @media print {
+    body > * { display: none !important; }
+    #print-area { display: block !important; }
+    @page { size: 4in 6in; margin: 0; }
+  }
+  #print-area { display: none; }
+
+  /* Badge: 4x6in, top padding clears the pre-printed static zone */
+  .badge-print {
+    width: 4in;
+    height: 6in;
+    text-align: center;
+    padding-top: 1.95in;
+    padding-left: 0.2in;
+    padding-right: 0.2in;
+    /* Use flex column so ID can be pushed to bottom naturally */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* Top block: names + school + role */
+  .b-top { width: 100%; text-align: center; }
+
+  /* FIRST NAME — 28pt Montserrat 700, your exact template size */
+  .b-firstname {
+    font-family: 'Montserrat', Arial, sans-serif;
+    font-size: 28pt;
+    font-weight: 700;
+    line-height: 1.05;
+    color: #000;
+    text-transform: uppercase;
+    display: block;
+    width: 100%;
+  }
+
+  /* LAST NAME — 24pt Montserrat 700, shrinks if too long, never clips */
+  .b-lastname {
+    font-family: 'Montserrat', Arial, sans-serif;
+    font-size: 24pt;
+    font-weight: 700;
+    line-height: 1.1;
+    color: #000;
+    text-transform: uppercase;
+    display: block;
+    width: 100%;
+    /* NO white-space:nowrap, NO overflow:hidden — let JS shrink before render */
+  }
+
+  /* SCHOOL — 20pt Atkinson Hyperlegible Next italic, regular weight */
+  .b-school {
+    font-family: 'Atkinson Hyperlegible Next', Arial, sans-serif;
+    font-size: 20pt;
+    font-weight: 400;
+    font-style: italic;
+    color: #000;
+    margin-top: 0.07in;
+    text-transform: uppercase;
+    display: block;
+    width: 100%;
+  }
+
+  /* ROLE — 24pt Atkinson Hyperlegible Next italic, regular weight */
+  .b-role {
+    font-family: 'Atkinson Hyperlegible Next', Arial, sans-serif;
+    font-size: 24pt;
+    font-weight: 400;
+    font-style: italic;
+    color: #000;
+    margin-top: 0.02in;
+    text-transform: uppercase;
+    display: block;
+    width: 100%;
+  }
+
+  /* Middle block: Day 2 + SpEd induction */
+  .b-middle { width: 100%; text-align: center; }
+
+  /* DAY 2 — 12pt Montserrat, identical on both versions */
+  .b-day2-section { margin-top: 0.18in; }
+  .b-day2-label {
+    font-family: 'Montserrat', Arial, sans-serif;
+    font-weight: 700;
+    color: #000;
+    text-transform: uppercase;
+  }
+  .b-day2-loc {
+    font-family: 'Montserrat', Arial, sans-serif;
+    font-weight: 700;
+    color: #000;
+    text-transform: uppercase;
+  }
+
+  /* SPED INDUCTION — 11pt Montserrat */
+  .b-divider { border: none; border-top: 2px solid #000; width: 85%; margin: 0.1in auto 0.08in; }
+  .b-sped-section {
+    font-family: 'Montserrat', Arial, sans-serif;
+    font-size: 11pt;
+    font-weight: 700;
+    color: #000;
+    line-height: 1.55;
+    text-transform: uppercase;
+  }
+
+  /* ID — 13pt Montserrat, pushed to bottom with auto margin */
+  .b-id-wrapper {
+    margin-top: auto;
+    margin-bottom: 1.08in; /* above GCPS logo */
+    width: 100%;
+    text-align: center;
+  }
+  .b-id {
+    font-family: 'Montserrat', Arial, sans-serif;
+    font-size: 13pt;
+    font-weight: 700;
+    color: #000;
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>🖨 NTO 2026 — Walk-In Badge Printer</h1>
+  <span class="counter" id="badge-count">0 badges printed today</span>
+</div>
+
+<div class="layout">
+  <div class="panel-form">
+
+    <div class="stock-guide">
+      <div class="stock-guide-title">📋 Grab the right blank badge stock</div>
+      <div class="stock-row">
+        <div class="stock-card red-card">
+          <span class="swatch swatch-red"></span><span class="card-label">Red</span>
+          <div class="card-sub">Provisionally certified</div>
+        </div>
+        <div class="stock-card blue-card">
+          <span class="swatch swatch-blue"></span><span class="card-label">Blue</span>
+          <div class="card-sub">Certified</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <label>Special Education teacher?</label>
+      <div class="sped-toggle-row">
+        <button class="sped-btn active" id="btn-no"  onclick="setSped(false)">No — General Ed</button>
+        <button class="sped-btn"        id="btn-yes" onclick="setSped(true)">Yes — Special Ed</button>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="form-section">
+        <label>First Name</label>
+        <input type="text" id="f-first" placeholder="e.g. Maria" />
+      </div>
+      <div class="form-section">
+        <label>Last Name</label>
+        <input type="text" id="f-last" placeholder="e.g. Johnson" />
+      </div>
+    </div>
+
+    <div class="form-section">
+      <label>School / Work Location</label>
+      <input type="text" id="f-school" placeholder="e.g. Peachtree Ridge HS" />
+    </div>
+
+    <div class="form-section">
+      <label>Role / Grade Level</label>
+      <select id="f-role-select" onchange="onRoleChange()">
+        <option value="Special Education">Special Education</option>
+        <option value="Alternate AKS">Alternate AKS</option>
+        <option value="Speech Language Pathologist">Speech Language Pathologist</option>
+        <option value="K-5 Teacher">K-5 Teacher</option>
+        <option value="6-12 Math">6-12 Math</option>
+        <option value="6-12 Language Arts">6-12 Language Arts</option>
+        <option value="6-12 Science">6-12 Science</option>
+        <option value="6-12 Social Studies">6-12 Social Studies</option>
+        <option value="Fine Arts">Fine Arts</option>
+        <option value="Multilingual">Multilingual</option>
+        <option value="World Language/DLI">World Language/DLI</option>
+        <option value="Computer Science/STEM">Computer Science/STEM</option>
+        <option value="CTAE">CTAE</option>
+        <option value="OT/PT">OT/PT</option>
+        <option value="Psychologist">Psychologist</option>
+        <option value="Health/PE">Health/PE</option>
+        <option value="Counselor">Counselor</option>
+        <option value="Media Specialist">Media Specialist</option>
+        <option value="Paraprofessional">Paraprofessional</option>
+        <option value="Pre-K/Early Learning">Pre-K/Early Learning</option>
+        <option value="Adapted PE">Adapted PE</option>
+        <option value="__other__">✏️ Other (type below)</option>
+      </select>
+      <input type="text" id="f-role-other" placeholder="Type custom role / grade" style="display:none; margin-top:10px;" />
+    </div>
+
+    <div class="form-row">
+      <div class="form-section">
+        <label>Day 2 Location</label>
+        <select id="f-day2">
+          <option value="Peachtree Ridge HS">Peachtree Ridge HS</option>
+          <option value="Discovery HS">Discovery HS</option>
+          <option value="Seckinger HS">Seckinger HS</option>
+          <option value="Oakland Meadow">Oakland Meadow</option>
+          <option value="">— None (leave blank) —</option>
+        </select>
+      </div>
+      <div class="form-section">
+        <label>ID Number</label>
+        <input type="text" id="f-id" placeholder="e.g. 123456" />
+      </div>
+    </div>
+
+    <!-- Print stays filled after printing; Clear wipes it manually -->
+    <div class="btn-row">
+      <button class="btn-print" onclick="printBadge()">🖨 Print Badge · Ctrl+Enter</button>
+      <button class="btn-clear" onclick="clearForm()">Clear</button>
+    </div>
+
+    <!-- Export only — no names shown on screen -->
+    <div class="count-bar">
+      <button class="btn-export" onclick="exportCSV()">⬇ Export CSV log</button>
+    </div>
+  </div>
+</div>
+
+<div id="print-area">
+  <div class="badge-print">
+    <div class="b-top">
+      <div class="b-firstname" id="p-first"></div>
+      <div class="b-lastname"  id="p-last"></div>
+      <div class="b-school"    id="p-school"></div>
+      <div class="b-role"      id="p-role"></div>
+    </div>
+    <div class="b-middle">
+      <div class="b-day2-section" id="p-day2-section">
+        <div class="b-day2-label" id="p-day2-label">DAY 2: JULY 15, 2026</div>
+        <div class="b-day2-loc"   id="p-day2"></div>
+      </div>
+      <div id="p-sped-block" style="display:none">
+        <hr class="b-divider">
+        <div class="b-sped-section">
+          SPECIAL EDUCATION INDUCTION<br>
+          JULY 22 OR 23, 2026<br>
+          PAUL DUKE HS
+        </div>
+      </div>
+    </div>
+    <div class="b-id-wrapper" id="p-id-wrapper">
+      <div class="b-id" id="p-id"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let isSped = false;
+  let log = [];
+
+  function setSped(val) {
+    isSped = val;
+    document.getElementById('btn-yes').classList.toggle('active', val);
+    document.getElementById('btn-no').classList.toggle('active', !val);
+  }
+
+  // Show/hide the custom role text box when "Other" is selected
+  function onRoleChange() {
+    const sel = document.getElementById('f-role-select');
+    const other = document.getElementById('f-role-other');
+    if (sel.value === '__other__') {
+      other.style.display = 'block';
+      other.focus();
+    } else {
+      other.style.display = 'none';
+      other.value = '';
+    }
+  }
+
+  // Returns the effective role: custom text if "Other", otherwise the dropdown value
+  function getRoleValue() {
+    const sel = document.getElementById('f-role-select');
+    if (sel.value === '__other__') {
+      return document.getElementById('f-role-other').value.trim();
+    }
+    return sel.value;
+  }
+
+  function clearForm() {
+    ['f-first','f-last','f-school','f-id'].forEach(id => document.getElementById(id).value = '');
+    document.getElementById('f-day2').selectedIndex = 0;
+    document.getElementById('f-role-select').selectedIndex = 0;
+    document.getElementById('f-role-other').value = '';
+    document.getElementById('f-role-other').style.display = 'none';
+    setSped(false);
+    document.getElementById('f-first').focus();
+  }
+
+  // Shrink font-size (in pt) only if the text actually overflows its own box.
+  // Compares scrollWidth (full text width) against clientWidth (available space).
+  function shrinkToFit(el, startPt, minPt, _ignored) {
+    let size = startPt;
+    el.style.fontSize = size + 'pt';
+    void el.offsetWidth;
+    // scrollWidth > clientWidth means the text is wider than the box → shrink
+    while (el.scrollWidth > el.clientWidth + 1 && size > minPt) {
+      size -= 0.5;
+      el.style.fontSize = size + 'pt';
+      void el.offsetWidth;
+    }
+  }
+
+  function printBadge() {
+    const first  = document.getElementById('f-first').value.trim();
+    const last   = document.getElementById('f-last').value.trim();
+    const school = document.getElementById('f-school').value.trim();
+    const role   = getRoleValue();
+    const day2   = document.getElementById('f-day2').value;
+    const id     = document.getElementById('f-id').value.trim();
+
+    if (!first || !last) { alert('First and last name are required.'); return; }
+
+    // Populate print fields
+    const pFirst  = document.getElementById('p-first');
+    const pLast   = document.getElementById('p-last');
+    const pSchool = document.getElementById('p-school');
+    const pRole   = document.getElementById('p-role');
+    const pDay2Label = document.getElementById('p-day2-label');
+    const pDay2Loc   = document.getElementById('p-day2');
+
+    pFirst.textContent  = first.toUpperCase();
+    pLast.textContent   = last.toUpperCase();
+    pSchool.textContent = school.toUpperCase();
+    pRole.textContent   = role.toUpperCase();
+    document.getElementById('p-id').textContent = id;
+
+    // Day 2 section
+    const day2Section = document.getElementById('p-day2-section');
+    if (day2) {
+      day2Section.style.display = 'block';
+      pDay2Loc.textContent = day2.toUpperCase();
+    } else {
+      day2Section.style.display = 'none';
+    }
+
+    // BOTH VERSIONS ARE IDENTICAL.
+    // The ONLY difference: General Ed hides the Special Education induction block.
+    // Everything else — fonts, sizes, spacing — is exactly the same.
+    const spedBlock = document.getElementById('p-sped-block');
+    const day2Sect  = document.getElementById('p-day2-section');
+    const idWrapper = document.getElementById('p-id-wrapper');
+
+    pDay2Label.style.fontSize = '12pt';
+    pDay2Loc.style.fontSize   = '12pt';
+    day2Sect.style.marginTop  = '0.14in';
+    idWrapper.style.marginBottom = '1.35in';
+
+    // Induction block: shown for Special Ed, hidden for General Ed
+    spedBlock.style.display = isSped ? 'block' : 'none';
+
+    // Reset name/school/role to base sizes before shrink measurement
+    pFirst.style.fontSize  = '28pt';
+    pLast.style.fontSize   = '24pt';
+    pSchool.style.fontSize = '20pt';
+    pRole.style.fontSize   = '24pt';
+    // Ensure last name can wrap before measuring (no clip)
+    pLast.style.whiteSpace = 'normal';
+
+    // Show off-screen for measurement
+    const printArea = document.getElementById('print-area');
+    printArea.style.cssText = 'display:flex; visibility:hidden; position:fixed; top:-9999px; left:0; width:4in;';
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        // Measure against the badge's actual inner content width (now correctly 4in wide).
+        // Use clientWidth of the element's container so short text NEVER shrinks.
+        const measureWidth = (el) => el.clientWidth; // already constrained to badge width
+
+        // Last name: only shrinks if a long name would overflow one line
+        pLast.style.whiteSpace = 'nowrap';
+        shrinkToFit(pLast,   24, 12, measureWidth(pLast));
+
+        // School and role: only shrink if they overflow
+        pSchool.style.whiteSpace = 'nowrap';
+        pRole.style.whiteSpace   = 'nowrap';
+        shrinkToFit(pSchool, 20, 11, measureWidth(pSchool));
+        shrinkToFit(pRole,   24, 11, measureWidth(pRole));
+
+        // Restore normal for print
+        printArea.style.cssText = '';
+
+        // Log entry
+        const timeStr = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+        const entry = { num: log.length + 1, first, last, school, role, day2, id, isSped, time: timeStr };
+        log.push(entry);
+        addLogRow(entry);
+        document.getElementById('badge-count').textContent =
+          log.length + (log.length === 1 ? ' badge' : ' badges') + ' printed today';
+
+        // Print — form stays filled so staff can review/edit before clearing
+        window.print();
+      });
+    });
+  }
+
+  // Log data is collected in the `log` array for CSV export only.
+  // Names are intentionally NOT shown on screen (display is on a public monitor).
+  function addLogRow(e) {
+    // no-op for display; data already pushed to log[] in printBadge()
+  }
+
+  function exportCSV() {
+    if (!log.length) { alert('No badges to export yet.'); return; }
+    const headers = ['#','First Name','Last Name','School','Role','Day 2 Location','ID Number','SpEd','Time'];
+    const rows = log.map(e => [
+      e.num, e.first, e.last,
+      '"' + (e.school||'').replace(/"/g,'""') + '"',
+      '"' + (e.role||'').replace(/"/g,'""') + '"',
+      '"' + (e.day2||'').replace(/"/g,'""') + '"',
+      e.id || '',
+      e.isSped ? 'Yes' : 'No',
+      e.time
+    ].join(','));
+    const csv = [headers.join(','), ...rows].join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+    a.download = 'NTO2026_WalkIn_Log_' + new Date().toISOString().slice(0,10) + '.csv';
+    a.click();
+  }
+
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.ctrlKey) printBadge(); });
+  document.getElementById('f-first').focus();
+</script>
+</body>
+</html>
